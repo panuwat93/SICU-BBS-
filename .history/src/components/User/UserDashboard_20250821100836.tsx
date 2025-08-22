@@ -1,0 +1,451 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Box,
+  Tabs,
+  Tab,
+  Typography,
+  Paper,
+  Container,
+  Button,
+  Grid,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Switch,
+  FormControlLabel,
+  Chip
+} from '@mui/material';
+import { Bed } from '@mui/icons-material';
+import { useAuth } from '../../contexts/AuthContext';
+import { useBookingContext } from '../../contexts/BookingContext';
+import BedStatusView from './BedStatusView';
+import BookingForm from './BookingForm';
+import UserBookingsTable from './UserBookingsTable';
+
+
+// Tab Panel Component
+interface TabPanelProps {
+  children?: React.ReactNode;
+  index: number;
+  value: number;
+}
+
+function TabPanel(props: TabPanelProps) {
+  const { children, value, index, ...other } = props;
+
+  return (
+    <div
+      role="tabpanel"
+      hidden={value !== index}
+      id={`user-tabpanel-${index}`}
+      aria-labelledby={`user-tab-${index}`}
+      {...other}
+    >
+      {value === index && (
+        <Box sx={{ p: 3 }}>
+          {children}
+        </Box>
+      )}
+    </div>
+  );
+}
+
+// Tab Label Props
+function a11yProps(index: number) {
+  return {
+    id: `user-tab-${index}`,
+    'aria-controls': `user-tabpanel-${index}`,
+  };
+}
+
+const UserDashboard: React.FC = () => {
+  const [tabValue, setTabValue] = useState(0);
+  const [bookingDialogOpen, setBookingDialogOpen] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [confirmationNotificationOpen, setConfirmationNotificationOpen] = useState(false);
+  const [confirmedBookings, setConfirmedBookings] = useState<any[]>([]);
+  const [readConfirmations, setReadConfirmations] = useState<Set<string>>(new Set());
+  const [isLoadingNotifications, setIsLoadingNotifications] = useState(false);
+  const [notificationCount, setNotificationCount] = useState(0);
+  
+  const { user } = useAuth();
+  const { allBookings } = useBookingContext();
+
+  // ตรวจสอบการจองที่ได้รับการยืนยันแล้ว
+  const confirmedUserBookings = allBookings.filter(booking => 
+    booking.userId === user?.uid && 
+    booking.status === 'confirmed'
+  );
+
+  // ตรวจสอบการยืนยันที่ยังไม่ได้อ่าน
+  const unreadConfirmations = confirmedUserBookings.filter(booking => 
+    !readConfirmations.has(booking.id)
+  );
+
+  // อัปเดตจำนวนการแจ้งเตือน - รอให้โหลดข้อมูลเสร็จก่อน
+  useEffect(() => {
+    // รอให้โหลดข้อมูลเสร็จก่อนอัปเดต notification count
+    if (!isLoadingNotifications) {
+      const newCount = unreadConfirmations.length;
+      console.log('=== UPDATING NOTIFICATION COUNT ===');
+      console.log('Unread confirmations:', unreadConfirmations.length);
+      console.log('Current notification count:', notificationCount);
+      console.log('New count to set:', newCount);
+      console.log('Is loading notifications:', isLoadingNotifications);
+      console.log('Read confirmations count:', readConfirmations.size);
+      
+      if (newCount !== notificationCount) {
+        setNotificationCount(newCount);
+        console.log('✅ Notification count updated from', notificationCount, 'to', newCount);
+      } else {
+        console.log('ℹ️ Notification count unchanged:', newCount);
+      }
+    } else {
+      console.log('⏳ Skipping notification count update - still loading');
+    }
+  }, [unreadConfirmations, notificationCount, isLoadingNotifications, readConfirmations.size]);
+
+  // โหลดสถานะการอ่านการแจ้งเตือนการยืนยัน
+  useEffect(() => {
+    if (user?.uid) {
+      const loadNotificationStatus = async () => {
+        try {
+          setIsLoadingNotifications(true);
+          console.log('=== LOADING NOTIFICATION STATUS ===');
+          console.log('User ID:', user.uid);
+          console.log('Current read confirmations count:', readConfirmations.size);
+          
+          const status = await getNotificationStatus(user.uid);
+          if (status) {
+            console.log('✅ โหลดสถานะการอ่านสำเร็จ:', status.readBookings.length, 'รายการ');
+            console.log('Read booking IDs from DB:', status.readBookings);
+            
+            const newReadConfirmations = new Set(status.readBookings);
+            setReadConfirmations(newReadConfirmations);
+            
+            console.log('✅ อัปเดต local state สำเร็จ');
+            console.log('New read confirmations count:', newReadConfirmations.size);
+          } else {
+            console.log('ℹ️ ไม่พบสถานะการอ่านการแจ้งเตือน');
+            setReadConfirmations(new Set());
+          }
+        } catch (error) {
+          console.error('❌ Error loading notification status:', error);
+          setReadConfirmations(new Set());
+        } finally {
+          setIsLoadingNotifications(false);
+          console.log('=== LOADING COMPLETED ===');
+        }
+      };
+
+      loadNotificationStatus();
+
+      // ตั้งค่า real-time listener
+      console.log('=== SETTING UP REAL-TIME LISTENER ===');
+      const unsubscribe = onNotificationStatusChange(user.uid, (status) => {
+        if (status) {
+          console.log('✅ Real-time update - สถานะการอ่านการแจ้งเตือน:', status.readBookings.length, 'รายการ');
+          console.log('Read booking IDs from real-time:', status.readBookings);
+          
+          const newReadConfirmations = new Set(status.readBookings);
+          setReadConfirmations(newReadConfirmations);
+          
+          console.log('✅ อัปเดต local state จาก real-time สำเร็จ');
+          console.log('New read confirmations count:', newReadConfirmations.size);
+        } else {
+          console.log('ℹ️ Real-time update - ไม่พบสถานะการอ่านการแจ้งเตือน');
+          setReadConfirmations(new Set());
+        }
+      });
+
+      return () => {
+        console.log('=== CLEANING UP REAL-TIME LISTENER ===');
+        unsubscribe();
+      };
+    }
+  }, [user?.uid]);
+
+  // ตรวจสอบการยืนยันการจองใหม่ - รอให้โหลดข้อมูลเสร็จก่อน
+  useEffect(() => {
+    // รอให้โหลดข้อมูลเสร็จและไม่มีรายการที่ยังไม่ได้อ่าน
+    if (!isLoadingNotifications && unreadConfirmations.length === 0 && confirmationNotificationOpen) {
+      console.log('=== HIDING CONFIRMATION NOTIFICATION ===');
+      console.log('No unread confirmations, hiding notification');
+      setConfirmationNotificationOpen(false);
+      setConfirmedBookings([]);
+    }
+  }, [unreadConfirmations, confirmationNotificationOpen, isLoadingNotifications]);
+
+  // แสดงการแจ้งเตือนเฉพาะเมื่อโหลดข้อมูลเสร็จและมีรายการที่ยังไม่ได้อ่าน
+  useEffect(() => {
+    // ตรวจสอบว่าโหลดข้อมูลเสร็จแล้วและมีรายการที่ยังไม่ได้อ่านจริงๆ
+    if (!isLoadingNotifications && 
+        unreadConfirmations.length > 0 && 
+        !confirmationNotificationOpen &&
+        readConfirmations.size > 0) { // เพิ่มการตรวจสอบว่าโหลดข้อมูลเสร็จแล้ว
+        
+      console.log('=== SHOWING CONFIRMATION NOTIFICATION ===');
+      console.log('Unread confirmations:', unreadConfirmations.length);
+      console.log('Notification open:', confirmationNotificationOpen);
+      console.log('Is loading:', isLoadingNotifications);
+      console.log('Read confirmations count:', readConfirmations.size);
+      console.log('Total confirmed bookings:', confirmedUserBookings.length);
+      
+      // ตรวจสอบรายละเอียดเพิ่มเติม
+      console.log('รายละเอียดการยืนยัน:', unreadConfirmations.map(b => ({
+        id: b.id,
+        patientName: b.patientName,
+        status: b.status,
+        confirmedAt: b.adminAcceptedAt
+      })));
+      
+      console.log('รายการที่อ่านแล้ว:', Array.from(readConfirmations));
+      
+      setConfirmedBookings(unreadConfirmations);
+      setConfirmationNotificationOpen(true);
+    } else if (!isLoadingNotifications && unreadConfirmations.length === 0) {
+      console.log('=== NO NOTIFICATIONS TO SHOW ===');
+      console.log('Unread confirmations:', unreadConfirmations.length);
+      console.log('Is loading:', isLoadingNotifications);
+      console.log('Read confirmations count:', readConfirmations.size);
+      console.log('Total confirmed bookings:', confirmedUserBookings.length);
+    }
+  }, [unreadConfirmations, confirmationNotificationOpen, isLoadingNotifications, readConfirmations.size, confirmedUserBookings.length]);
+
+  // Debug log
+  useEffect(() => {
+    console.log('=== USER DASHBOARD DEBUG ===');
+    console.log('User ID:', user?.uid);
+    console.log('All bookings count:', allBookings.length);
+    console.log('Confirmed user bookings:', confirmedUserBookings.length);
+    console.log('Unread confirmations:', unreadConfirmations.length);
+    console.log('Notification count:', notificationCount);
+    console.log('Sound enabled:', soundEnabled);
+    console.log('Is loading notifications:', isLoadingNotifications);
+    console.log('Read confirmations count:', readConfirmations.size);
+  }, [user?.uid, allBookings, confirmedUserBookings, unreadConfirmations, notificationCount, soundEnabled, isLoadingNotifications, readConfirmations]);
+
+  const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
+    setTabValue(newValue);
+  };
+
+  const handleBookingDialogOpen = () => {
+    setBookingDialogOpen(true);
+  };
+
+  const handleBookingDialogClose = () => {
+    setBookingDialogOpen(false);
+  };
+
+  // จัดการการแจ้งเตือนการยืนยัน
+  const handleConfirmationNotificationClose = async () => {
+    if (!user?.uid) return;
+
+    try {
+      setIsLoadingNotifications(true);
+      console.log('=== CLOSING CONFIRMATION NOTIFICATION ===');
+      console.log('Confirmed bookings to mark as read:', confirmedBookings.length);
+      console.log('Current read confirmations count:', readConfirmations.size);
+      
+      // บันทึกลง database
+      const bookingIds = confirmedBookings.map(booking => booking.id);
+      console.log('บันทึกสถานะการอ่านการยืนยัน:', bookingIds);
+      
+      const success = await updateNotificationStatus(user.uid, bookingIds);
+      
+      if (success) {
+        console.log('✅ บันทึกลงฐานข้อมูลสำเร็จ');
+        
+        // อัปเดต local state ทันที
+        const newReadConfirmations = new Set(readConfirmations);
+        confirmedBookings.forEach(booking => {
+          newReadConfirmations.add(booking.id);
+        });
+        setReadConfirmations(newReadConfirmations);
+        
+        console.log('✅ อัปเดต local state สำเร็จ');
+        console.log('จำนวนการอ่านการแจ้งเตือนใหม่:', newReadConfirmations.size);
+        console.log('Read booking IDs in local state:', Array.from(newReadConfirmations));
+        
+        // รีเซ็ตการแจ้งเตือน
+        setConfirmationNotificationOpen(false);
+        setConfirmedBookings([]);
+        
+        // อัปเดต notification count
+        const newCount = unreadConfirmations.length - confirmedBookings.length;
+        setNotificationCount(Math.max(0, newCount));
+        
+        console.log('✅ รีเซ็ตการแจ้งเตือนสำเร็จ');
+        console.log('New notification count:', Math.max(0, newCount));
+        
+        // ตรวจสอบว่าการอัปเดตสำเร็จจริงหรือไม่
+        setTimeout(async () => {
+          try {
+            const verifyStatus = await getNotificationStatus(user.uid);
+            if (verifyStatus) {
+              console.log('✅ ยืนยันการบันทึกสำเร็จ - จำนวนในฐานข้อมูล:', verifyStatus.readBookings.length);
+              console.log('รายการที่อ่านแล้วในฐานข้อมูล:', verifyStatus.readBookings);
+              
+              // ตรวจสอบว่า local state ตรงกับฐานข้อมูลหรือไม่
+              const localIds = Array.from(newReadConfirmations);
+              const dbIds = verifyStatus.readBookings;
+              const isSync = localIds.length === dbIds.length && 
+                           localIds.every(id => dbIds.includes(id));
+              
+              console.log('✅ Local state sync with DB:', isSync);
+            }
+          } catch (error) {
+            console.error('Error verifying notification status:', error);
+          }
+        }, 1000);
+        
+      } else {
+        console.error('❌ ไม่สามารถบันทึกสถานะการยืนยันได้');
+        alert('เกิดข้อผิดพลาดในการบันทึกสถานะการยืนยัน กรุณาลองใหม่อีกครั้ง');
+      }
+    } catch (error) {
+      console.error('❌ Error saving confirmation status:', error);
+      alert('เกิดข้อผิดพลาดในการบันทึกสถานะการยืนยัน กรุณาลองใหม่อีกครั้ง');
+    } finally {
+      setIsLoadingNotifications(false);
+      console.log('=== CLOSING COMPLETED ===');
+    }
+  };
+
+  return (
+    <Container maxWidth="xl" sx={{ mt: 4, mb: 4 }}>
+      <Paper elevation={3} sx={{ p: 3, mb: 3 }}>
+        <Grid container spacing={2} alignItems="center">
+          <Grid item xs={12} md={8}>
+            <Typography variant="h4" sx={{ fontFamily: 'Kanit', fontWeight: 'bold', mb: 2 }}>
+              🏥 User Dashboard
+            </Typography>
+            <Typography variant="body1" sx={{ fontFamily: 'Kanit', color: '#666' }}>
+              ยินดีต้อนรับ {user?.username || 'ผู้ใช้'} จาก {user?.ward || 'ไม่ระบุหน่วยงาน'} เข้าสู่ระบบจองเตียง ICU
+            </Typography>
+            
+            {/* แสดงจำนวนการยืนยันที่ยังไม่ได้อ่าน */}
+            {notificationCount > 0 && (
+              <Box sx={{ mt: 2 }}>
+                <Chip
+                  label={`✅ ${notificationCount} การจองได้รับการยืนยันแล้ว`}
+                  color="success"
+                  size="medium"
+                  sx={{ 
+                    fontFamily: 'Kanit',
+                    fontWeight: 'bold',
+                    animation: 'notification-bounce 2s infinite'
+                  }}
+                />
+              </Box>
+            )}
+          </Grid>
+          <Grid item xs={12} md={4} sx={{ textAlign: 'right' }}>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'flex-end' }}>
+              {/* ปุ่มเปิด/ปิดเสียงแจ้งเตือน */}
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={soundEnabled}
+                    onChange={(e) => setSoundEnabled(e.target.checked)}
+                    color="success"
+                  />
+                }
+                label={
+                  <Typography sx={{ fontFamily: 'Kanit', color: '#666' }}>
+                    🔊 เสียงแจ้งเตือน
+                  </Typography>
+                }
+              />
+              
+              <Button
+                variant="contained"
+                startIcon={<Bed />}
+                onClick={handleBookingDialogOpen}
+                sx={{
+                  fontFamily: 'Kanit',
+                  fontWeight: 'bold',
+                  fontSize: '1rem',
+                  py: 1.5,
+                  px: 3,
+                  backgroundColor: '#1976d2',
+                  '&:hover': {
+                    backgroundColor: '#1565c0'
+                  }
+                }}
+              >
+                จองเตียง
+              </Button>
+            </Box>
+          </Grid>
+        </Grid>
+      </Paper>
+
+      {/* Booking Dialog */}
+      <Dialog 
+        open={bookingDialogOpen} 
+        onClose={handleBookingDialogClose}
+        maxWidth="md"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontFamily: 'Kanit', fontWeight: 'bold', textAlign: 'center' }}>
+          🏥 จองเตียง ICU
+        </DialogTitle>
+        <DialogContent>
+          <BookingForm onSuccess={handleBookingDialogClose} />
+        </DialogContent>
+        <DialogActions sx={{ p: 3 }}>
+          <Button 
+            onClick={handleBookingDialogClose}
+            sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}
+          >
+            ปิด
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Paper elevation={3}>
+        <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
+          <Tabs 
+            value={tabValue} 
+            onChange={handleTabChange} 
+            aria-label="user dashboard tabs"
+            sx={{
+              '& .MuiTab-root': {
+                fontFamily: 'Kanit',
+                fontWeight: 'bold',
+                fontSize: '1rem',
+                minHeight: 64,
+                textTransform: 'none'
+              }
+            }}
+          >
+            <Tab label="🏥 สถานะเตียง" {...a11yProps(0)} />
+            <Tab label="📋 รายการจอง" {...a11yProps(1)} />
+          </Tabs>
+        </Box>
+
+        {/* Tab 1: สถานะเตียง */}
+        <TabPanel value={tabValue} index={0}>
+          <BedStatusView />
+        </TabPanel>
+
+        {/* Tab 2: รายการจอง */}
+        <TabPanel value={tabValue} index={1}>
+          <UserBookingsTable />
+        </TabPanel>
+      </Paper>
+
+      {/* การแจ้งเตือนการยืนยันการจอง */}
+      <BookingConfirmationNotification
+        confirmedBookings={confirmedBookings}
+        open={confirmationNotificationOpen}
+        onClose={handleConfirmationNotificationClose}
+        soundEnabled={soundEnabled}
+      />
+    </Container>
+  );
+};
+
+export default UserDashboard;

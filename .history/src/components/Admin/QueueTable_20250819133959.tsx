@@ -1,0 +1,230 @@
+import React, { useState, useContext } from 'react';
+import {
+  Box, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
+  Button, Typography, Chip, Alert, Dialog, DialogTitle, DialogContent, DialogActions,
+  TextField, FormControl, InputLabel, Select, MenuItem
+} from '@mui/material';
+import {
+  CheckCircle as CheckIcon, Cancel as CancelIcon, Warning as WarningIcon
+} from '@mui/icons-material';
+import { useBedContext } from '../../contexts/BedContext';
+import { useBookingContext } from '../../contexts/BookingContext';
+
+import { Booking } from '../../types';
+
+interface QueueItem extends Booking {
+  position: number;
+}
+
+const QueueTable: React.FC<{ soundEnabled: boolean }> = ({ soundEnabled }) => {
+  const { beds } = useBedContext();
+  const { bookings, updateBookingStatus } = useBookingContext();
+  const [actionDialogOpen, setActionDialogOpen] = useState(false);
+  const [selectedQueueItem, setSelectedQueueItem] = useState<QueueItem | null>(null);
+  const [actionType, setActionType] = useState<'assign' | 'cancel' | null>(null);
+  const [selectedBed, setSelectedBed] = useState<string>('');
+  const [successMessage, setSuccessMessage] = useState<string>('');
+
+  // ใช้ข้อมูลจริงจากฐานข้อมูล - คิวรอเตียงคือการจองที่ได้รับการยืนยันแล้ว
+  const queueItems = bookings.filter(booking => 
+    booking.status === 'confirmed' && !booking.bedCard
+  ).map((booking, index) => ({
+    ...booking,
+    position: index + 1
+  }));
+
+  // กรองผู้ป่วยที่ได้เตียงแล้วออกจากรายการคิว
+  const filteredQueueItems = queueItems.filter(queueItem => {
+    // ตรวจสอบว่าผู้ป่วยคนนี้มีในเตียงหรือไม่
+    const isInBed = beds.some(bed => 
+      bed.patientName === queueItem.patientName && 
+      bed.hn === queueItem.hn
+    );
+    return !isInBed; // แสดงเฉพาะผู้ป่วยที่ไม่ได้เตียง
+  });
+
+  const handleAssignBed = (queueItem: QueueItem) => {
+    setSelectedQueueItem(queueItem);
+    setActionType('assign');
+    setActionDialogOpen(true);
+  };
+
+  const handleCancelQueue = (queueItem: QueueItem) => {
+    setSelectedQueueItem(queueItem);
+    setActionType('cancel');
+    setActionDialogOpen(true);
+  };
+
+  const handleConfirmAction = async () => {
+    if (!selectedQueueItem) return;
+
+    try {
+      if (actionType === 'assign') {
+        // มอบเตียงให้ผู้ป่วย
+        const success = await updateBookingStatus(selectedQueueItem.id, 'bed-assigned', {
+          bedType: selectedBed.startsWith('SICU1') ? 'SICU1' : 'SICU2',
+          bedCard: selectedBed
+        });
+        
+        if (success) {
+          console.log('Assigning bed:', selectedBed, 'to queue item:', selectedQueueItem.id);
+          setSuccessMessage(`ได้มอบเตียง ${selectedBed} ให้กับ ${selectedQueueItem.patientName} แล้ว`);
+        }
+      } else if (actionType === 'cancel') {
+        // ยกเลิกคิว
+        const success = await updateBookingStatus(selectedQueueItem.id, 'canceled-by-admin');
+        if (success) {
+          console.log('Canceling queue item:', selectedQueueItem.id);
+          setSuccessMessage(`ยกเลิกคิวของ ${selectedQueueItem.patientName} แล้ว`);
+        }
+      }
+    } catch (error) {
+      console.error('Error updating booking status:', error);
+      setSuccessMessage('เกิดข้อผิดพลาดในการดำเนินการ');
+    }
+
+    setActionDialogOpen(false);
+    setSelectedQueueItem(null);
+    setActionType(null);
+    setSelectedBed('');
+
+    // Clear success message after 3 seconds
+    setTimeout(() => setSuccessMessage(''), 3000);
+  };
+
+  const formatDate = (date: Date) => {
+    return date.toLocaleString('th-TH', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  };
+
+  return (
+    <Box>
+      <Typography variant="h5" gutterBottom sx={{ fontFamily: 'Kanit', mb: 3 }}>
+        คิวรอเตียง ICU
+      </Typography>
+
+      {successMessage && (
+        <Alert severity="success" sx={{ mb: 2 }}>
+          {successMessage}
+        </Alert>
+      )}
+
+      {filteredQueueItems.length === 0 ? (
+        <Paper elevation={2} sx={{ p: 4, textAlign: 'center' }}>
+          <WarningIcon sx={{ fontSize: 60, color: '#4caf50', mb: 2 }} />
+          <Typography variant="h6" sx={{ fontFamily: 'Kanit', color: '#666' }}>
+            ไม่มีคิวรอเตียงในขณะนี้
+          </Typography>
+        </Paper>
+      ) : (
+        <Paper sx={{ width: '100%', overflow: 'hidden' }}>
+          <TableContainer>
+            <Table stickyHeader>
+              <TableHead>
+                <TableRow>
+                  <TableCell sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>ลำดับ</TableCell>
+                  <TableCell sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>ชื่อผู้ป่วย</TableCell>
+                  <TableCell sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>HN</TableCell>
+                  <TableCell sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>การวินิจฉัย</TableCell>
+                  <TableCell sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>แพทย์</TableCell>
+                  <TableCell sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>หอผู้ป่วย</TableCell>
+                  <TableCell sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>เหตุผล</TableCell>
+                  <TableCell sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>วันที่จอง</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {filteredQueueItems.map((item) => (
+                  <TableRow key={item.id} hover>
+                    <TableCell>
+                      <Chip
+                        label={`#${item.position}`}
+                        color="primary"
+                        size="small"
+                        sx={{ fontFamily: 'Kanit' }}
+                      />
+                    </TableCell>
+                    <TableCell sx={{ fontFamily: 'Kanit' }}>{item.patientName}</TableCell>
+                    <TableCell sx={{ fontFamily: 'Kanit' }}>{item.hn}</TableCell>
+                    <TableCell sx={{ fontFamily: 'Kanit' }}>{item.diagnosis}</TableCell>
+                    <TableCell sx={{ fontFamily: 'Kanit' }}>{item.doctor}</TableCell>
+                    <TableCell sx={{ fontFamily: 'Kanit' }}>{item.ward}</TableCell>
+                    <TableCell sx={{ fontFamily: 'Kanit' }}>{item.reason}</TableCell>
+                    <TableCell sx={{ fontFamily: 'Kanit' }}>{formatDate(item.createdAt)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Paper>
+      )}
+
+      {/* Action Dialog */}
+      <Dialog open={actionDialogOpen} onClose={() => setActionDialogOpen(false)}>
+        <DialogTitle sx={{ fontFamily: 'Kanit' }}>
+          {actionType === 'assign' ? 'มอบเตียงให้ผู้ป่วย' : 'ยกเลิกคิว'}
+        </DialogTitle>
+        <DialogContent>
+          {actionType === 'assign' && (
+            <FormControl fullWidth sx={{ mt: 2 }}>
+              <InputLabel sx={{ fontFamily: 'Kanit' }}>เลือกเตียง</InputLabel>
+              <Select
+                value={selectedBed}
+                onChange={(e) => setSelectedBed(e.target.value)}
+                label="เลือกเตียง"
+              >
+                                 <MenuItem value="SICU1-1">SICU1-1</MenuItem>
+                 <MenuItem value="SICU1-2">SICU1-2</MenuItem>
+                 <MenuItem value="SICU1-3">SICU1-3</MenuItem>
+                 <MenuItem value="SICU1-4">SICU1-4</MenuItem>
+                 <MenuItem value="SICU1-5">SICU1-5</MenuItem>
+                 <MenuItem value="SICU1-6">SICU1-6</MenuItem>
+                 <MenuItem value="SICU1-7">SICU1-7</MenuItem>
+                 <MenuItem value="SICU1-Y1">SICU1-Y1</MenuItem>
+                 <MenuItem value="SICU1-Y2">SICU1-Y2</MenuItem>
+                 <MenuItem value="SICU1-Y3">SICU1-Y3</MenuItem>
+                 <MenuItem value="SICU1-Y4">SICU1-Y4</MenuItem>
+                 <MenuItem value="SICU2-1">SICU2-1</MenuItem>
+                 <MenuItem value="SICU2-2">SICU2-2</MenuItem>
+                 <MenuItem value="SICU2-3">SICU2-3</MenuItem>
+                 <MenuItem value="SICU2-4">SICU2-4</MenuItem>
+                 <MenuItem value="SICU2-5">SICU2-5</MenuItem>
+                 <MenuItem value="SICU2-6">SICU2-6</MenuItem>
+                 <MenuItem value="SICU2-7">SICU2-7</MenuItem>
+                 <MenuItem value="SICU2-8">SICU2-8</MenuItem>
+              </Select>
+            </FormControl>
+          )}
+          <Typography sx={{ mt: 2, fontFamily: 'Kanit' }}>
+            {actionType === 'assign' 
+              ? `คุณต้องการมอบเตียงให้ ${selectedQueueItem?.patientName} หรือไม่?`
+              : `คุณต้องการยกเลิกคิวของ ${selectedQueueItem?.patientName} หรือไม่?`
+            }
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button 
+            onClick={() => setActionDialogOpen(false)}
+            sx={{ fontFamily: 'Kanit' }}
+          >
+            ยกเลิก
+          </Button>
+          <Button 
+            onClick={handleConfirmAction}
+            variant="contained"
+            color={actionType === 'assign' ? 'success' : 'error'}
+            sx={{ fontFamily: 'Kanit' }}
+          >
+            {actionType === 'assign' ? 'มอบเตียง' : 'ยกเลิกคิว'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  );
+};
+
+export default QueueTable;

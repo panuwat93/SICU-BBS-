@@ -1,0 +1,66 @@
+import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { Booking } from '../types';
+
+interface NotificationContextType {
+  newBookings: Booking[];
+  dismissedBookings: Set<string>;
+  addNewBooking: (booking: Booking) => void;
+  dismissBooking: (bookingId: string) => void;
+  clearAllNotifications: () => void;
+}
+
+const NotificationContext = createContext<NotificationContextType | undefined>(undefined);
+
+export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const [newBookings, setNewBookings] = useState<Booking[]>([]);
+  const [dismissedBookings, setDismissedBookings] = useState<Set<string>>(new Set());
+
+  // เพิ่มการจองใหม่
+  const addNewBooking = (booking: Booking) => {
+    // ตรวจสอบว่าเป็นการจองใหม่และยังไม่เคยแจ้งเตือน
+    if (booking.status === 'pending' && !dismissedBookings.has(booking.id)) {
+      setNewBookings(prev => {
+        // ตรวจสอบว่าไม่มีการจองซ้ำ
+        const exists = prev.find(b => b.id === booking.id);
+        if (!exists) {
+          return [booking, ...prev];
+        }
+        return prev;
+      });
+    }
+  };
+
+  // ปิดการแจ้งเตือนการจอง
+  const dismissBooking = (bookingId: string) => {
+    setDismissedBookings(prev => new Set([...prev, bookingId]));
+    setNewBookings(prev => prev.filter(b => b.id !== bookingId));
+  };
+
+  // ล้างการแจ้งเตือนทั้งหมด
+  const clearAllNotifications = () => {
+    setNewBookings([]);
+    setDismissedBookings(new Set());
+  };
+
+  const value: NotificationContextType = {
+    newBookings,
+    dismissedBookings,
+    addNewBooking,
+    dismissBooking,
+    clearAllNotifications
+  };
+
+  return (
+    <NotificationContext.Provider value={value}>
+      {children}
+    </NotificationContext.Provider>
+  );
+};
+
+export const useNotification = () => {
+  const context = useContext(NotificationContext);
+  if (context === undefined) {
+    throw new Error('useNotification must be used within a NotificationProvider');
+  }
+  return context;
+};

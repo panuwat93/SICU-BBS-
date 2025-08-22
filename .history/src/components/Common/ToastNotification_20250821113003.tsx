@@ -1,0 +1,176 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Snackbar,
+  Alert,
+  IconButton,
+  Box,
+  Typography,
+  Chip
+} from '@mui/material';
+import {
+  Close as CloseIcon,
+  Notifications as NotificationIcon
+} from '@mui/icons-material';
+import { useNotification } from '../../contexts/NotificationContext';
+import { useAuth } from '../../contexts/AuthContext';
+
+const ToastNotification: React.FC = () => {
+  const { notifications, markAsRead } = useNotification();
+  const { user } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [currentNotification, setCurrentNotification] = useState<any>(null);
+
+  // เล่นเสียงแจ้งเตือน
+  const playNotificationSound = (soundFile: string) => {
+    try {
+      const audio = new Audio(`/${soundFile}`);
+      audio.volume = 0.7;
+      audio.play().catch(console.error);
+    } catch (error) {
+      console.error('Error playing notification sound:', error);
+    }
+  };
+
+  // แสดงการแจ้งเตือนใหม่เฉพาะเมื่อล็อกอินแล้ว
+  useEffect(() => {
+    // ไม่แสดงการแจ้งเตือนถ้ายังไม่ได้ล็อกอิน
+    if (!user) {
+      setOpen(false);
+      setCurrentNotification(null);
+      return;
+    }
+
+    const unreadNotifications = notifications.filter(n => !n.isRead);
+    
+    if (unreadNotifications.length > 0 && !open) {
+      const latest = unreadNotifications[0];
+      setCurrentNotification(latest);
+      setOpen(true);
+      
+      // เล่นเสียงแจ้งเตือน
+      if (latest.soundFile) {
+        playNotificationSound(latest.soundFile);
+      }
+    }
+  }, [notifications, open, user]);
+
+  const handleClose = () => {
+    setOpen(false);
+    
+    // ทำเครื่องหมายว่าอ่านแล้วเมื่อปิดการแจ้งเตือน
+    if (currentNotification) {
+      markAsRead(currentNotification.id);
+    }
+    
+    setCurrentNotification(null);
+  };
+
+  const getNotificationIcon = (type: string) => {
+    switch (type) {
+      case 'new-booking':
+        return '🏥';
+      case 'booking-confirmed':
+        return '✅';
+      case 'bed-assigned-sicu1':
+        return '🛏️';
+      case 'bed-assigned-sicu2':
+        return '🛏️';
+      default:
+        return '🔔';
+    }
+  };
+
+  const getNotificationColor = (type: string) => {
+    switch (type) {
+      case 'new-booking':
+        return 'error';
+      case 'booking-confirmed':
+        return 'success';
+      case 'bed-assigned-sicu1':
+      case 'bed-assigned-sicu2':
+        return 'info';
+      default:
+        return 'warning';
+    }
+  };
+
+  // ไม่แสดงอะไรถ้ายังไม่ได้ล็อกอิน
+  if (!user) return null;
+  
+  if (!currentNotification) return null;
+
+  return (
+    <Snackbar
+      open={open}
+      autoHideDuration={8000} // แสดง 8 วินาที
+      onClose={handleClose}
+      anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
+      sx={{
+        '& .MuiSnackbar-root': {
+          zIndex: 9999
+        }
+      }}
+    >
+      <Alert
+        onClose={handleClose}
+        severity={getNotificationColor(currentNotification.type)}
+        sx={{ 
+          width: '100%',
+          maxWidth: 400,
+          fontFamily: 'Kanit',
+          '& .MuiAlert-message': {
+            width: '100%'
+          },
+          boxShadow: 3,
+          borderRadius: 2
+        }}
+        action={
+          <IconButton
+            color="inherit"
+            size="small"
+            onClick={handleClose}
+            sx={{ 
+              '&:hover': {
+                backgroundColor: 'rgba(255,255,255,0.1)'
+              }
+            }}
+          >
+            <CloseIcon />
+          </IconButton>
+        }
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+          <span style={{ fontSize: '1.5rem' }}>
+            {getNotificationIcon(currentNotification.type)}
+          </span>
+          <Typography variant="subtitle1" sx={{ fontWeight: 'bold' }}>
+            {currentNotification.title}
+          </Typography>
+        </Box>
+        
+        <Typography variant="body2" sx={{ mb: 1, lineHeight: 1.4 }}>
+          {currentNotification.message}
+        </Typography>
+        
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+            {currentNotification.createdAt.toLocaleString('th-TH')}
+          </Typography>
+          
+          <Chip
+            label="ใหม่"
+            size="small"
+            color="primary"
+            sx={{ 
+              fontFamily: 'Kanit',
+              fontSize: '0.7rem',
+              height: 20
+            }}
+          />
+        </Box>
+      </Alert>
+    </Snackbar>
+  );
+};
+
+export default ToastNotification;

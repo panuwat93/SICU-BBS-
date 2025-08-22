@@ -1,0 +1,454 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Button,
+  Typography,
+  Box,
+  Chip,
+  IconButton,
+  Paper,
+  Divider,
+  Alert,
+  Snackbar
+} from '@mui/material';
+import {
+  Close as CloseIcon,
+  Person as PersonIcon,
+  Bed as BedIcon,
+  CalendarToday as CalendarIcon,
+  LocationOn as LocationOnIcon,
+  Schedule as ScheduleIcon,
+  VolumeUp as VolumeUpIcon,
+  VolumeOff as VolumeOffIcon,
+  Hotel as HotelIcon
+} from '@mui/icons-material';
+import { Booking } from '../../types';
+
+interface BedAssignmentNotificationProps {
+  bedAssignments: Booking[];
+  open: boolean;
+  onClose: () => void;
+  soundEnabled: boolean;
+}
+
+const BedAssignmentNotification: React.FC<BedAssignmentNotificationProps> = ({
+  bedAssignments,
+  open,
+  onClose,
+  soundEnabled
+}) => {
+  const [isMuted, setIsMuted] = useState(false);
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const [showToast, setShowToast] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  // แสดง toast เมื่อได้เตียงใหม่
+  useEffect(() => {
+    if (bedAssignments.length > 0 && open) {
+      setShowToast(true);
+      const timer = setTimeout(() => {
+        setShowToast(false);
+      }, 5000);
+      
+      return () => clearTimeout(timer);
+    }
+  }, [bedAssignments, open]);
+
+  // เล่นเสียงแจ้งเตือนเมื่อได้เตียงใหม่
+  useEffect(() => {
+    if (bedAssignments.length > 0 && !isMuted && soundEnabled && open) {
+      playNotificationSound();
+    }
+  }, [bedAssignments, isMuted, soundEnabled, open]);
+
+  // เลือกไฟล์เสียงตามเตียง
+  const getAudioSource = () => {
+    if (bedAssignments.length === 0) return '';
+    
+    const firstAssignment = bedAssignments[0];
+    const bedCard = firstAssignment.bedCard || '';
+    
+    if (bedCard.includes('SICU1')) {
+      return '/ได้เตียงหนึ่ง.mp3';
+    } else if (bedCard.includes('SICU2')) {
+      return '/ได้เตียงสอง.mp3';
+    } else {
+      // Default สำหรับเตียงอื่นๆ
+      return '/ได้เตียงหนึ่ง.mp3';
+    }
+  };
+
+  // ฟังก์ชันเล่นเสียงแจ้งเตือน
+  const playNotificationSound = async () => {
+    try {
+      if (audioRef.current) {
+        audioRef.current.currentTime = 0;
+        
+        const playPromise = audioRef.current.play();
+        
+        if (playPromise !== undefined) {
+          await playPromise;
+          console.log('✅ เล่นเสียงแจ้งเตือนได้เตียงสำเร็จ');
+          setAudioError(null);
+        }
+      } else {
+        throw new Error('ไม่พบ element audio');
+      }
+    } catch (error) {
+      console.error('❌ ไม่สามารถเล่นเสียงได้:', error);
+      
+      if (error instanceof Error) {
+        if (error.name === 'NotAllowedError') {
+          setAudioError('เบราว์เซอร์ไม่อนุญาตให้เล่นเสียง กรุณาคลิกที่หน้าเว็บก่อน');
+        } else if (error.name === 'NotSupportedError') {
+          setAudioError('เบราว์เซอร์ไม่รองรับการเล่นไฟล์เสียงนี้');
+        } else {
+          setAudioError(`ไม่สามารถเล่นเสียงแจ้งเตือนได้: ${error.message}`);
+        }
+      } else {
+        setAudioError('ไม่สามารถเล่นเสียงแจ้งเตือนได้ กรุณาตรวจสอบการตั้งค่าเสียง');
+      }
+    }
+  };
+
+  // ทดสอบเสียง
+  const testSound = async () => {
+    console.log('🔊 ทดสอบเสียงแจ้งเตือนได้เตียง...');
+    try {
+      await playNotificationSound();
+      console.log('✅ ทดสอบเสียงสำเร็จ');
+    } catch (error) {
+      console.error('❌ ทดสอบเสียงล้มเหลว:', error);
+    }
+  };
+
+  // ตรวจสอบการโหลดไฟล์เสียง
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.addEventListener('canplaythrough', () => {
+        console.log('✅ ไฟล์เสียงได้เตียงโหลดเสร็จแล้ว');
+        setAudioError(null);
+      });
+      
+      audioRef.current.addEventListener('error', (e) => {
+        console.error('❌ เกิดข้อผิดพลาดในการโหลดไฟล์เสียง:', e);
+        setAudioError('ไม่สามารถโหลดไฟล์เสียงได้ กรุณาตรวจสอบไฟล์เสียง');
+      });
+    }
+  }, []);
+
+  const handleClose = () => {
+    onClose();
+  };
+
+  const formatDate = (date: Date | string) => {
+    if (typeof date === 'string') {
+      return new Date(date).toLocaleString('th-TH', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    }
+    return date.toLocaleString('th-TH', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  };
+
+  return (
+    <>
+      {/* ไฟล์เสียงแจ้งเตือน */}
+      <audio
+        ref={audioRef}
+        src={getAudioSource()}
+        preload="auto"
+        onError={() => setAudioError('ไม่สามารถโหลดไฟล์เสียงได้')}
+        onLoadStart={() => setAudioError(null)}
+      />
+      
+      {/* Toast แจ้งเตือน */}
+      <Snackbar
+        open={showToast}
+        autoHideDuration={5000}
+        onClose={() => setShowToast(false)}
+        anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
+        sx={{ mt: 8 }}
+      >
+        <Alert
+          onClose={() => setShowToast(false)}
+          severity="success"
+          sx={{ 
+            width: '100%',
+            fontFamily: 'Kanit',
+            fontWeight: 'bold',
+            fontSize: '1rem',
+            backgroundColor: '#ff9800',
+            color: 'white',
+            '& .MuiAlert-icon': {
+              color: 'white'
+            }
+          }}
+          icon={<HotelIcon />}
+        >
+          🏥 ได้รับเตียงแล้ว! ({bedAssignments.length} รายการ)
+        </Alert>
+      </Snackbar>
+      
+      <Dialog
+        open={open}
+        onClose={handleClose}
+        maxWidth="md"
+        fullWidth
+        PaperProps={{
+          sx: {
+            borderRadius: 2,
+            boxShadow: '0 8px 32px rgba(0,0,0,0.3)',
+            maxHeight: '90vh'
+          }
+        }}
+      >
+        <DialogTitle sx={{ 
+          backgroundColor: '#ff9800', 
+          color: 'white',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          fontFamily: 'Kanit'
+        }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <HotelIcon sx={{ animation: 'pulse 2s infinite' }} />
+            <Typography variant="h6" sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>
+              🏥 ได้รับเตียงแล้ว ({bedAssignments.length} รายการ)
+            </Typography>
+          </Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            {/* ปุ่มทดสอบเสียง */}
+            {soundEnabled && (
+              <IconButton
+                onClick={testSound}
+                sx={{ color: 'white' }}
+                size="small"
+                title="ทดสอบเสียง"
+              >
+                <VolumeUpIcon />
+              </IconButton>
+            )}
+            {/* ปุ่มปิดเสียง */}
+            {soundEnabled && (
+              <IconButton
+                onClick={() => setIsMuted(!isMuted)}
+                sx={{ color: 'white' }}
+                size="small"
+                title={isMuted ? "เปิดเสียง" : "ปิดเสียง"}
+              >
+                {isMuted ? <VolumeOffIcon /> : <VolumeUpIcon />}
+              </IconButton>
+            )}
+            {/* ปุ่มปิด */}
+            <IconButton
+              onClick={handleClose}
+              sx={{ color: 'white' }}
+              size="small"
+              title="ปิดการแจ้งเตือน"
+            >
+              <CloseIcon />
+            </IconButton>
+          </Box>
+        </DialogTitle>
+
+        <DialogContent sx={{ p: 3 }}>
+          {/* แสดงข้อความแจ้งเตือน */}
+          <Alert 
+            severity="success" 
+            sx={{ mb: 3, fontFamily: 'Kanit' }}
+            icon={<HotelIcon />}
+          >
+            <Typography variant="body1" sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>
+              การจองของคุณได้รับการมอบเตียงแล้วจากแอดมิน จำนวน {bedAssignments.length} รายการ
+            </Typography>
+            <Typography variant="body2" sx={{ fontFamily: 'Kanit', mt: 1 }}>
+              กรุณาตรวจสอบรายละเอียดเตียงด้านล่าง และเตรียมตัวตามกำหนดการ
+            </Typography>
+          </Alert>
+
+          {/* แสดงข้อผิดพลาดเสียง (ถ้ามี) */}
+          {audioError && (
+            <Alert severity="warning" sx={{ mb: 3, fontFamily: 'Kanit' }}>
+              ⚠️ {audioError}
+            </Alert>
+          )}
+
+          {/* แสดงรายการที่ได้เตียง */}
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {bedAssignments.map((assignment, index) => (
+              <Paper key={assignment.id} elevation={2} sx={{ p: 2, border: '2px solid #ff9800', backgroundColor: '#fff8e1' }}>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 2 }}>
+                  <Typography variant="h6" sx={{ fontFamily: 'Kanit', fontWeight: 'bold', color: '#ff9800' }}>
+                    รายการที่ {index + 1}
+                  </Typography>
+                  <Chip
+                    label="ได้เตียงแล้ว"
+                    color="warning"
+                    size="small"
+                    sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}
+                  />
+                </Box>
+
+                <Divider sx={{ mb: 2 }} />
+
+                <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
+                  {/* ข้อมูลผู้ป่วย */}
+                  <Box>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+                      <PersonIcon color="primary" fontSize="small" />
+                      <Typography variant="body2" sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>
+                        ชื่อผู้ป่วย:
+                      </Typography>
+                    </Box>
+                    <Typography variant="body1" sx={{ fontFamily: 'Kanit', ml: 3 }}>
+                      {assignment.patientName}
+                    </Typography>
+                  </Box>
+
+                  <Box>
+                    <Typography variant="body2" sx={{ fontFamily: 'Kanit', fontWeight: 'bold', mb: 1 }}>
+                      HN:
+                    </Typography>
+                    <Typography variant="body1" sx={{ fontFamily: 'Kanit', fontWeight: 'bold', color: '#1976d2' }}>
+                      {assignment.hn}
+                    </Typography>
+                  </Box>
+
+                  {/* การวินิจฉัย */}
+                  <Box sx={{ gridColumn: '1 / -1' }}>
+                    <Typography variant="body2" sx={{ fontFamily: 'Kanit', fontWeight: 'bold', mb: 1 }}>
+                      การวินิจฉัย:
+                    </Typography>
+                    <Typography variant="body1" sx={{ fontFamily: 'Kanit', ml: 2 }}>
+                      {assignment.diagnosis}
+                    </Typography>
+                  </Box>
+
+                  {/* แพทย์ */}
+                  <Box>
+                    <Typography variant="body2" sx={{ fontFamily: 'Kanit', fontWeight: 'bold', mb: 1 }}>
+                      แพทย์:
+                    </Typography>
+                    <Typography variant="body1" sx={{ fontFamily: 'Kanit', ml: 2 }}>
+                      {assignment.doctor}
+                    </Typography>
+                  </Box>
+
+                  {/* วอร์ด */}
+                  <Box>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+                      <LocationOnIcon color="action" fontSize="small" />
+                      <Typography variant="body2" sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>
+                        วอร์ด:
+                      </Typography>
+                    </Box>
+                    <Typography variant="body1" sx={{ fontFamily: 'Kanit', ml: 3 }}>
+                      {assignment.ward}
+                    </Typography>
+                  </Box>
+
+                  {/* วันที่ต้องการเตียง */}
+                  <Box sx={{ gridColumn: '1 / -1' }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+                      <CalendarIcon color="action" fontSize="small" />
+                      <Typography variant="body2" sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>
+                        วันที่ต้องการเตียง:
+                      </Typography>
+                    </Box>
+                    <Typography variant="body1" sx={{ fontFamily: 'Kanit', ml: 3 }}>
+                      {formatDate(assignment.moveDateTime)}
+                    </Typography>
+                  </Box>
+
+                  {/* เหตุผล */}
+                  <Box sx={{ gridColumn: '1 / -1' }}>
+                    <Typography variant="body2" sx={{ fontFamily: 'Kanit', fontWeight: 'bold', mb: 1 }}>
+                      เหตุผล:
+                    </Typography>
+                    <Typography variant="body1" sx={{ fontFamily: 'Kanit', ml: 2 }}>
+                      {assignment.reason}
+                    </Typography>
+                  </Box>
+
+                  {/* วันที่จอง */}
+                  <Box sx={{ gridColumn: '1 / -1' }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+                      <ScheduleIcon color="action" fontSize="small" />
+                      <Typography variant="body2" sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>
+                        วันที่จอง:
+                      </Typography>
+                    </Box>
+                    <Typography variant="body1" sx={{ fontFamily: 'Kanit', ml: 3 }}>
+                      {formatDate(assignment.createdAt)}
+                    </Typography>
+                  </Box>
+
+                  {/* ข้อมูลเตียงที่ได้ */}
+                  <Box sx={{ gridColumn: '1 / -1' }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+                      <BedIcon color="warning" fontSize="small" />
+                      <Typography variant="body2" sx={{ fontFamily: 'Kanit', fontWeight: 'bold', color: '#ff9800' }}>
+                        เตียงที่ได้รับ:
+                      </Typography>
+                    </Box>
+                    <Typography variant="body1" sx={{ fontFamily: 'Kanit', ml: 3, color: '#ff9800', fontWeight: 'bold' }}>
+                      🏥 {assignment.bedCard || 'ไม่ระบุ'} ({assignment.bedType || 'ไม่ระบุ'})
+                    </Typography>
+                  </Box>
+
+                  {/* วันที่มอบเตียง */}
+                  <Box sx={{ gridColumn: '1 / -1' }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+                      <ScheduleIcon color="warning" fontSize="small" />
+                      <Typography variant="body2" sx={{ fontFamily: 'Kanit', fontWeight: 'bold', color: '#ff9800' }}>
+                        วันที่มอบเตียง:
+                      </Typography>
+                    </Box>
+                    <Typography variant="body1" sx={{ fontFamily: 'Kanit', ml: 3, color: '#ff9800', fontWeight: 'bold' }}>
+                      {assignment.bedAssignedAt ? formatDate(assignment.bedAssignedAt) : 'ไม่ระบุ'}
+                    </Typography>
+                  </Box>
+                </Box>
+              </Paper>
+            ))}
+          </Box>
+        </DialogContent>
+
+        <DialogActions sx={{ p: 3, gap: 2 }}>
+          <Button
+            onClick={handleClose}
+            variant="contained"
+            color="warning"
+            sx={{ 
+              fontFamily: 'Kanit',
+              fontWeight: 'bold',
+              px: 4,
+              py: 1.5,
+              backgroundColor: '#ff9800',
+              '&:hover': {
+                backgroundColor: '#f57c00'
+              }
+            }}
+          >
+            รับทราบ ({bedAssignments.length} รายการ)
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </>
+  );
+};
+
+export default BedAssignmentNotification;

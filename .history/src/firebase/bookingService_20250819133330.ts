@@ -1,0 +1,205 @@
+import { 
+  collection, 
+  addDoc, 
+  getDocs, 
+  getDoc, 
+  updateDoc, 
+  doc, 
+  deleteDoc, 
+  query, 
+  where, 
+  orderBy, 
+  onSnapshot,
+  Timestamp,
+  serverTimestamp
+} from 'firebase/firestore';
+import { db } from './config';
+import { Booking } from '../types';
+
+const COLLECTION_NAME = 'bookings';
+
+// สร้างการจองใหม่
+export const createBooking = async (bookingData: Omit<Booking, 'id' | 'createdAt' | 'status'>): Promise<string | null> => {
+  try {
+    console.log('Creating new booking:', bookingData);
+    
+    const docRef = await addDoc(collection(db, COLLECTION_NAME), {
+      ...bookingData,
+      status: 'pending',
+      createdAt: serverTimestamp(),
+      bedType: undefined,
+      bedCard: undefined,
+      bedAssignedAt: undefined,
+      patientBedInAt: undefined,
+      adminAcceptedAt: undefined,
+      bedInHistory: []
+    });
+    
+    console.log('Booking created successfully with ID:', docRef.id);
+    return docRef.id;
+  } catch (error) {
+    console.error('Error creating booking:', error);
+    throw new Error('ไม่สามารถสร้างการจองได้');
+  }
+};
+
+// อ่านการจองทั้งหมด
+export const getBookings = async (): Promise<Booking[]> => {
+  try {
+    const querySnapshot = await getDocs(collection(db, COLLECTION_NAME));
+    const bookings: Booking[] = [];
+    
+    querySnapshot.forEach((doc) => {
+      const data = doc.data();
+      bookings.push({
+        id: doc.id,
+        ...data,
+        createdAt: data.createdAt?.toDate() || new Date(),
+        bedAssignedAt: data.bedAssignedAt?.toDate(),
+        patientBedInAt: data.patientBedInAt?.toDate(),
+        adminAcceptedAt: data.adminAcceptedAt?.toDate(),
+        moveDateTime: data.moveDateTime?.toDate() || new Date()
+      } as Booking);
+    });
+    
+    return bookings.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  } catch (error) {
+    console.error('Error getting bookings:', error);
+    throw new Error('ไม่สามารถโหลดข้อมูลการจองได้');
+  }
+};
+
+// อ่านการจองตามสถานะ
+export const getBookingsByStatus = async (status: Booking['status']): Promise<Booking[]> => {
+  try {
+    const q = query(
+      collection(db, COLLECTION_NAME),
+      where('status', '==', status),
+      orderBy('createdAt', 'desc')
+    );
+    
+    const querySnapshot = await getDocs(q);
+    const bookings: Booking[] = [];
+    
+    querySnapshot.forEach((doc) => {
+      const data = doc.data();
+      bookings.push({
+        id: doc.id,
+        ...data,
+        createdAt: data.createdAt?.toDate() || new Date(),
+        bedAssignedAt: data.bedAssignedAt?.toDate(),
+        patientBedInAt: data.patientBedInAt?.toDate(),
+        adminAcceptedAt: data.adminAcceptedAt?.toDate(),
+        moveDateTime: data.moveDateTime?.toDate() || new Date()
+      } as Booking);
+    });
+    
+    return bookings;
+  } catch (error) {
+    console.error('Error getting bookings by status:', error);
+    throw new Error('ไม่สามารถโหลดข้อมูลการจองตามสถานะได้');
+  }
+};
+
+// อัปเดตสถานะการจอง
+export const updateBookingStatus = async (
+  bookingId: string, 
+  status: Booking['status'], 
+  updates: Partial<Booking> = {}
+): Promise<boolean> => {
+  try {
+    console.log('Updating booking status:', bookingId, 'to:', status);
+    
+    const bookingRef = doc(db, COLLECTION_NAME, bookingId);
+    const updateData: any = { 
+      status,
+      ...updates
+    };
+    
+    // เพิ่ม timestamp ตามสถานะ
+    if (status === 'bed-assigned') {
+      updateData.bedAssignedAt = serverTimestamp();
+    } else if (status === 'patient-in-bed') {
+      updateData.patientBedInAt = serverTimestamp();
+    } else if (status === 'confirmed') {
+      updateData.adminAcceptedAt = serverTimestamp();
+    }
+    
+    await updateDoc(bookingRef, updateData);
+    console.log('Booking status updated successfully');
+    return true;
+  } catch (error) {
+    console.error('Error updating booking status:', error);
+    throw new Error('ไม่สามารถอัปเดตสถานะการจองได้');
+  }
+};
+
+// ลบการจอง
+export const deleteBooking = async (bookingId: string): Promise<boolean> => {
+  try {
+    await deleteDoc(doc(db, COLLECTION_NAME, bookingId));
+    console.log('Booking deleted successfully');
+    return true;
+  } catch (error) {
+    console.error('Error deleting booking:', error);
+    throw new Error('ไม่สามารถลบการจองได้');
+  }
+};
+
+// Real-time listener สำหรับการจอง
+export const onBookingsChange = (callback: (bookings: Booking[]) => void) => {
+  try {
+    const q = query(
+      collection(db, COLLECTION_NAME),
+      orderBy('createdAt', 'desc')
+    );
+    
+    return onSnapshot(q, (querySnapshot) => {
+      const bookings: Booking[] = [];
+      
+      querySnapshot.forEach((doc) => {
+        const data = doc.data();
+        bookings.push({
+          id: doc.id,
+          ...data,
+          createdAt: data.createdAt?.toDate() || new Date(),
+          bedAssignedAt: data.bedAssignedAt?.toDate(),
+          patientBedInAt: data.patientBedInAt?.toDate(),
+          adminAcceptedAt: data.adminAcceptedAt?.toDate(),
+          moveDateTime: data.moveDateTime?.toDate() || new Date()
+        } as Booking);
+      });
+      
+      callback(bookings);
+    });
+  } catch (error) {
+    console.error('Error setting up bookings listener:', error);
+    throw new Error('ไม่สามารถตั้งค่าการฟังข้อมูลแบบ real-time ได้');
+  }
+};
+
+// อ่านการจองตาม ID
+export const getBookingById = async (bookingId: string): Promise<Booking | null> => {
+  try {
+    const docRef = doc(db, COLLECTION_NAME, bookingId);
+    const docSnap = await getDoc(docRef);
+    
+    if (docSnap.exists()) {
+      const data = docSnap.data();
+      return {
+        id: docSnap.id,
+        ...data,
+        createdAt: data.createdAt?.toDate() || new Date(),
+        bedAssignedAt: data.bedAssignedAt?.toDate(),
+        patientBedInAt: data.patientBedInAt?.toDate(),
+        adminAcceptedAt: data.adminAcceptedAt?.toDate(),
+        moveDateTime: data.moveDateTime?.toDate() || new Date()
+      } as Booking;
+    } else {
+      return null;
+    }
+  } catch (error) {
+    console.error('Error getting booking by ID:', error);
+    throw new Error('ไม่สามารถโหลดข้อมูลการจองได้');
+  }
+};

@@ -1,0 +1,147 @@
+import React, { useState } from 'react';
+import {
+  Box,
+  Tabs,
+  Tab,
+  Typography,
+  Paper,
+  Switch,
+  FormControlLabel,
+  Alert
+} from '@mui/material';
+import {
+  Bed as BedIcon,
+  Warning as WarningIcon,
+  Queue as QueueIcon
+} from '@mui/icons-material';
+import BedManagement from './BedManagement';
+import UrgentBookingsTable from './UrgentBookingsTable';
+import QueueTable from './QueueTable';
+
+interface TabPanelProps {
+  children?: React.ReactNode;
+  index: number;
+  value: number;
+}
+
+function TabPanel(props: TabPanelProps) {
+  const { children, value, index, ...other } = props;
+
+  return (
+    <div
+      role="tabpanel"
+      hidden={value !== index}
+      id={`admin-tabpanel-${index}`}
+      aria-labelledby={`admin-tab-${index}`}
+      {...other}
+    >
+      {value === index && (
+        <Box sx={{ p: 3 }}>
+          {children}
+        </Box>
+      )}
+    </div>
+  );
+}
+
+const AdminDashboard: React.FC = () => {
+  const [tabValue, setTabValue] = useState(0);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+
+  const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
+    setTabValue(newValue);
+  };
+
+  const tabs = [
+    {
+      label: 'จัดการเตียง',
+      icon: <BedIcon />,
+      component: <BedManagement />
+    },
+    {
+      label: 'รายการจอง',
+      icon: <QueueIcon />,
+      component: <QueueTable soundEnabled={soundEnabled} />
+    }
+  ];
+
+  return (
+    <Box>
+      {/* Header */}
+      <Paper elevation={2} sx={{ p: 3, mb: 3, backgroundColor: '#1976d2', color: 'white' }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Box>
+            <Typography variant="h4" sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>
+              🏥 จัดการเตียงไอซียู
+            </Typography>
+            <Typography variant="body1" sx={{ fontFamily: 'Kanit', opacity: 0.9 }}>
+              จัดการเตียง รายการจอง และจองเร่งด่วน
+            </Typography>
+          </Box>
+          
+          <FormControlLabel
+            control={
+              <Switch
+                checked={soundEnabled}
+                onChange={(e) => setSoundEnabled(e.target.checked)}
+                color="secondary"
+              />
+            }
+            label={
+              <Typography sx={{ fontFamily: 'Kanit', color: 'white' }}>
+                🔊 เสียงแจ้งเตือน
+              </Typography>
+            }
+          />
+        </Box>
+      </Paper>
+
+      {/* Notification */}
+      <Alert severity="info" sx={{ mb: 3, fontFamily: 'Kanit' }}>
+        💡 <strong>คำแนะนำ:</strong> ใช้แท็บด้านล่างเพื่อจัดการฟีเจอร์ต่างๆ ของระบบ
+      </Alert>
+
+      {/* Tabs */}
+      <Paper elevation={2}>
+        <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
+          <Tabs
+            value={tabValue}
+            onChange={handleTabChange}
+            aria-label="admin dashboard tabs"
+            sx={{
+              '& .MuiTab-root': {
+                fontFamily: 'Kanit',
+                fontWeight: 'bold',
+                minHeight: 64,
+                fontSize: '1rem'
+              }
+            }}
+          >
+            {tabs.map((tab, index) => (
+              <Tab
+                key={index}
+                label={
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    {tab.icon}
+                    {tab.label}
+                  </Box>
+                }
+                id={`admin-tab-${index}`}
+                aria-controls={`admin-tabpanel-${index}`}
+              />
+            ))}
+          </Tabs>
+        </Box>
+
+        {/* Tab Panels */}
+        {tabs.map((tab, index) => (
+          <TabPanel key={index} value={tabValue} index={index}>
+            {tab.component}
+          </TabPanel>
+        ))}
+      </Paper>
+    </Box>
+  );
+};
+
+export default AdminDashboard;

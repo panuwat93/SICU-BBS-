@@ -1,0 +1,280 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Box,
+  Paper,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Typography,
+  Chip,
+  Alert,
+  TextField,
+  InputAdornment,
+  IconButton
+} from '@mui/material';
+import {
+  Search as SearchIcon,
+  Clear as ClearIcon,
+  Person as PersonIcon,
+  Bed as BedIcon,
+  CalendarToday as CalendarIcon,
+  LocationOn as LocationIcon,
+  Schedule as ScheduleIcon
+} from '@mui/icons-material';
+import { useAuth } from '../../contexts/AuthContext';
+import { useBookingContext } from '../../contexts/BookingContext';
+import { useBedContext } from '../../contexts/BedContext';
+import { Booking } from '../../types';
+
+const UserBookingsTable: React.FC = () => {
+  const [searchTerm, setSearchTerm] = useState('');
+  const [filteredBookings, setFilteredBookings] = useState<Booking[]>([]);
+  const { user } = useAuth();
+  const { allBookings } = useBookingContext();
+  const { beds } = useBedContext();
+
+  // กรองเฉพาะการจองของผู้ใช้ปัจจุบัน และไม่แสดงเคสที่ย้ายออกไปแล้ว
+  const userBookings = allBookings.filter(booking => {
+    // ตรวจสอบว่าเป็นการจองของผู้ใช้ปัจจุบัน
+    if (booking.userId !== user?.uid) return false;
+    
+    // ไม่แสดงเคสที่ถูกยกเลิกหรือปฏิเสธ
+    if (['canceled-by-user', 'canceled-by-admin', 'rejected'].includes(booking.status)) return false;
+    
+    // สำหรับเคสที่ได้เตียงแล้ว ให้ตรวจสอบข้อมูลเตียงจริงๆ
+    if (['bed-assigned', 'patient-in-bed'].includes(booking.status)) {
+      // หาเตียงที่ตรงกับการจองนี้
+      const bed = beds.find(b => b.bedCard === booking.bedCard);
+      
+      console.log('Checking bed for booking:', {
+        bookingId: booking.id,
+        patientName: booking.patientName,
+        bedCard: booking.bedCard,
+        status: booking.status,
+        bedFound: !!bed,
+        bedStatus: bed?.status,
+        bedPatientName: bed?.patientName,
+        bedHN: bed?.hn
+      });
+      
+      // ถ้าเตียงว่างหรือไม่มีข้อมูลเตียง แสดงว่าไม่ควรแสดงรายการนี้
+      if (!bed || bed.status === 'empty') {
+        console.log('Filtering out - bed is empty or not found');
+        return false;
+      }
+      
+      // ถ้าเตียงมีผู้ป่วยอื่น แสดงว่าไม่ควรแสดงรายการนี้
+      if (bed.patientName !== booking.patientName || bed.hn !== booking.hn) {
+        console.log('Filtering out - bed has different patient');
+        return false;
+      }
+    }
+    
+    return true;
+  });
+
+  console.log('Filtered user bookings:', userBookings.length, 'bookings');
+  console.log('All bookings count:', allBookings.length);
+  console.log('Beds count:', beds.length);
+
+  useEffect(() => {
+    if (!searchTerm.trim()) {
+      setFilteredBookings(userBookings);
+      return;
+    }
+    const filtered = userBookings.filter(booking => 
+      booking.patientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      booking.hn.includes(searchTerm) ||
+      booking.diagnosis.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      booking.doctor.toLowerCase().includes(searchTerm.toLowerCase())
+    );
+    setFilteredBookings(filtered);
+  }, [searchTerm, userBookings]);
+
+  const getStatusColor = (status: string) => {
+    switch (status) {
+      case 'pending': return 'warning';
+      case 'confirmed': return 'info';
+      case 'bed-assigned': return 'primary';
+      case 'patient-in-bed': return 'success';
+      case 'canceled-by-user': return 'error';
+      case 'canceled-by-admin': return 'error';
+      case 'rejected': return 'error';
+      case 'discharged': return 'default';
+      default: return 'default';
+    }
+  };
+
+  const getStatusText = (status: string) => {
+    switch (status) {
+      case 'pending': return 'รอการยืนยัน';
+      case 'confirmed': return 'ยืนยันแล้ว';
+      case 'bed-assigned': return 'ได้รับเตียงแล้ว';
+      case 'patient-in-bed': return 'ผู้ป่วยลงเตียงแล้ว';
+      case 'canceled-by-user': return 'ยกเลิกโดยผู้ใช้';
+      case 'canceled-by-admin': return 'ยกเลิกโดยแอดมิน';
+      case 'rejected': return 'ถูกปฏิเสธ';
+      case 'discharged': return 'จำหน่ายแล้ว';
+      default: return status;
+    }
+  };
+
+  const formatDate = (date: Date | string) => {
+    if (typeof date === 'string') {
+      return new Date(date).toLocaleString('th-TH', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    }
+    return date.toLocaleString('th-TH', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  };
+
+  const clearSearch = () => {
+    setSearchTerm('');
+  };
+
+  return (
+    <Box>
+      <Typography variant="h5" gutterBottom sx={{ fontFamily: 'Kanit', fontWeight: 'bold', mb: 3 }}>
+        📋 รายการจองของฉัน
+      </Typography>
+      
+      <Alert severity="info" sx={{ mb: 3, fontFamily: 'Kanit' }}>
+        💡 <strong>หมายเหตุ:</strong> แสดงเฉพาะเคสที่ยังอยู่ในระบบ (รอเตียง, ได้เตียง, ลงเตียง) 
+        ไม่รวมเคสที่ย้ายออกไปแล้ว ยกเลิก หรือถูกปฏิเสธ
+      </Alert>
+
+      {/* สถิติการจอง */}
+      <Box sx={{ display: 'flex', gap: 2, mb: 3, flexWrap: 'wrap' }}>
+        <Chip 
+          label={`ทั้งหมด: ${userBookings.length} รายการ`} 
+          color="primary" 
+          icon={<ScheduleIcon />} 
+          sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }} 
+        />
+        <Chip 
+          label={`รอการยืนยัน: ${userBookings.filter(b => b.status === 'pending').length} รายการ`} 
+          color="warning" 
+          sx={{ fontFamily: 'Kanit' }} 
+        />
+        <Chip 
+          label={`ยืนยันแล้ว: ${userBookings.filter(b => b.status === 'confirmed').length} รายการ`} 
+          color="info" 
+          sx={{ fontFamily: 'Kanit' }} 
+        />
+        <Chip 
+          label={`ได้รับเตียง: ${userBookings.filter(b => b.status === 'bed-assigned' || b.status === 'patient-in-bed').length} รายการ`} 
+          color="success" 
+          sx={{ fontFamily: 'Kanit' }} 
+        />
+      </Box>
+
+      {/* ค้นหา */}
+      <Paper elevation={2} sx={{ p: 2, mb: 3 }}>
+        <TextField
+          fullWidth
+          placeholder="ค้นหาตามชื่อ, HN, การวินิจฉัย, หรือแพทย์..."
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          InputProps={{
+            startAdornment: (<InputAdornment position="start"><SearchIcon /></InputAdornment>),
+            endAdornment: searchTerm && (<InputAdornment position="end"><IconButton onClick={clearSearch} size="small"><ClearIcon /></IconButton></InputAdornment>)
+          }}
+          sx={{ fontFamily: 'Kanit' }}
+        />
+      </Paper>
+
+      {/* ตารางรายการจอง */}
+      {filteredBookings.length === 0 ? (
+        <Alert severity="info" sx={{ fontFamily: 'Kanit' }}>
+          {searchTerm ? 'ไม่พบข้อมูลที่ค้นหา' : 'ยังไม่มีรายการจอง'}
+        </Alert>
+      ) : (
+        <Paper elevation={3}>
+          <TableContainer>
+            <Table>
+              <TableHead>
+                <TableRow sx={{ backgroundColor: '#f5f5f5' }}>
+                  <TableCell sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>ชื่อผู้ป่วย</TableCell>
+                  <TableCell sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>HN</TableCell>
+                  <TableCell sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>การวินิจฉัย</TableCell>
+                  <TableCell sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>แพทย์</TableCell>
+                  <TableCell sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>วันที่ต้องการเตียง</TableCell>
+                  <TableCell sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>เตียง</TableCell>
+                  <TableCell sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>สถานะ</TableCell>
+                  <TableCell sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>วันที่จอง</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {filteredBookings.map((booking) => (
+                  <TableRow key={booking.id} hover>
+                    <TableCell sx={{ fontFamily: 'Kanit' }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <PersonIcon color="primary" />
+                        {booking.patientName}
+                      </Box>
+                    </TableCell>
+                    <TableCell sx={{ fontFamily: 'Kanit', fontWeight: 'bold' }}>
+                      {booking.hn}
+                    </TableCell>
+                    <TableCell sx={{ fontFamily: 'Kanit' }}>{booking.diagnosis}</TableCell>
+                    <TableCell sx={{ fontFamily: 'Kanit' }}>{booking.doctor}</TableCell>
+                    <TableCell sx={{ fontFamily: 'Kanit' }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <CalendarIcon fontSize="small" color="action" />
+                        {formatDate(booking.moveDateTime)}
+                      </Box>
+                    </TableCell>
+                    <TableCell>
+                      {booking.bedCard ? (
+                        <Chip
+                          label={booking.bedCard}
+                          icon={<BedIcon />}
+                          size="small"
+                          color="secondary"
+                          sx={{ fontFamily: 'Kanit' }}
+                        />
+                      ) : (
+                        <Typography variant="body2" color="textSecondary" sx={{ fontFamily: 'Kanit' }}>
+                          ยังไม่ได้รับเตียง
+                        </Typography>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Chip
+                        label={getStatusText(booking.status)}
+                        color={getStatusColor(booking.status)}
+                        size="small"
+                        sx={{ fontFamily: 'Kanit' }}
+                      />
+                    </TableCell>
+                    <TableCell sx={{ fontFamily: 'Kanit' }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <CalendarIcon fontSize="small" color="action" />
+                        {formatDate(booking.createdAt)}
+                      </Box>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Paper>
+      )}
+    </Box>
+  );
+};
+
+export default UserBookingsTable;
